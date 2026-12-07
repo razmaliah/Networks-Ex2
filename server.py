@@ -43,6 +43,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from framing import MessageTooLarge, recv_line, send_json  # shared framing (see framing.py)
 
+ACCEPT_POLL_SECONDS = 0.5  # how often accept() wakes up so Ctrl+C is noticed
+
 # ======================================================================
 # LRU cache (GIVEN)
 # ======================================================================
@@ -358,10 +360,18 @@ def serve(host: str, port: int, cache_size: int) -> None:
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind((host, port))
         srv.listen(16)
+        # On Windows a blocking accept() cannot be interrupted by Ctrl+C, so we
+        # wake up every ACCEPT_POLL_SECONDS to let KeyboardInterrupt through
+        # (needed for scenario 3: shutting the server down).
+        srv.settimeout(ACCEPT_POLL_SECONDS)
         print(f"[server] listening on {host}:{port} (cache size={cache_size})")
         try:
             while True:
-                conn, addr = srv.accept()
+                try:
+                    conn, addr = srv.accept()
+                except socket.timeout:
+                    continue
+                conn.settimeout(None)  # the client socket itself is blocking
                 threading.Thread(target=handle_client, args=(conn, addr, cache), daemon=True).start()
         except KeyboardInterrupt:
             # Scenario 3 in the assignment asks you to shut the server down

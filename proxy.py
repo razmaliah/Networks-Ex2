@@ -40,6 +40,8 @@ from typing import Any, Dict, Optional
 
 from framing import MessageTooLarge, recv_line, send_json  # shared framing (see framing.py)
 
+ACCEPT_POLL_SECONDS = 0.5  # how often accept() wakes up so Ctrl+C is noticed
+
 UPSTREAM_TIMEOUT = 15.0  # seconds to wait for the server (a real GPT call can be slow)
 
 
@@ -259,10 +261,16 @@ def serve(listen_host: str, listen_port: int, server_host: str, server_port: int
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind((listen_host, listen_port))
         srv.listen(16)
+        # Same as server.py: wake up periodically so Ctrl+C works on Windows.
+        srv.settimeout(ACCEPT_POLL_SECONDS)
         print(f"[proxy] {listen_host}:{listen_port} -> {server_host}:{server_port} (cache size={cache_size})")
         try:
             while True:
-                conn, addr = srv.accept()
+                try:
+                    conn, addr = srv.accept()
+                except socket.timeout:
+                    continue
+                conn.settimeout(None)  # the client socket itself is blocking
                 threading.Thread(target=handle_client,
                                  args=(conn, addr, cache, server_host, server_port),
                                  daemon=True).start()
