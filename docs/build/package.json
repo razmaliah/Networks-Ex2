@@ -1,0 +1,16 @@
+{
+  "name": "ex2-submission-doc",
+  "version": "1.0.0",
+  "description": "Builds docs/EX2_submission.docx",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "docx": "^9.16.2"
+  },
+  "private": true
+}
