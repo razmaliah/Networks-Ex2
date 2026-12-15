@@ -4,13 +4,14 @@
 const fs = require("fs");
 const {
   Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell,
-  WidthType, ShadingType, BorderStyle, LevelFormat, PageBreak, TableOfContents, ImageRun, AlignmentType,
+  WidthType, ShadingType, BorderStyle, LevelFormat, PageBreak, ImageRun, AlignmentType,
 } = require("docx");
 const path = require("path");
 const MEDIA = process.argv[3] || path.join(__dirname, "images");
 
 const OUT = process.argv[2] || path.join(__dirname, "..", "EX2_submission.docx");
-const FONT = { ascii: "Arial", hAnsi: "Arial", cs: "Arial", eastAsia: "Arial" };
+const FONT = { ascii: "David", hAnsi: "David", cs: "David", eastAsia: "David" };
+const SIZE = 24; // half-points: 12 pt everywhere, headings included
 const GRAY = "666666";
 const TABLE_W = 9026; // A4 width (11906) minus 2 x 1440 margins
 
@@ -92,10 +93,10 @@ function IMG(caption, file) {
   const width = Math.min(maxW, w), height = Math.round(h * width / w);
   return [
     new Paragraph({ bidirectional: true, keepNext: true, spacing: { before: 160, after: 60 },
-      children: [run("📸 ", { color: "2E75B6" }), ...[].concat(caption).map((c) => {
+      children: [].concat(caption).map((c) => {
         const o = { bold: true, boldComplexScript: true, color: "1F3864" };
         return typeof c === "string" ? run(c, o) : L(c.ltr, o);
-      })].flat() }),
+      }).flat() }),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 },
       children: [new ImageRun({ type: "png", data, transformation: { width, height } })] }),
   ];
@@ -146,9 +147,6 @@ const body = [
   P([run("רשתות תקשורת · אוניברסיטת אריאל", { color: GRAY })]),
   P([B("מגישים: "), run("[שם + ת\"ז]", { italics: true, color: GRAY }), run("   ·   "), run("[שם + ת\"ז]", { italics: true, color: GRAY })]),
   P([B("ריפו: "), run("https://github.com/razmaliah/Networks-Ex2")]),
-  new TableOfContents("תוכן עניינים", { hyperlink: true, headingStyleRange: "1-2" }),
-  P([run("(לעדכון תוכן העניינים: קליק ימני עליו ← Update Field)", { italics: true, color: GRAY })]),
-  pageBreak(),
 
   // ---------------------------------------------------------------- Part A
   H1("חלק א: מערכת בשכבת האפליקציה"),
@@ -175,11 +173,11 @@ const body = [
   H2("3. הפרוטוקול ומנגנון ה-framing"),
   P("התיאור המלא נמצא ב-protocol.md. כאן מסבירים את העיקר ואת הסיבות לבחירות."),
   P([B("דוגמת בקשה ותשובה:")]),
-  P([run('{"mode": "calc", "data": {"expr": "1 < 2"}, "options": {"cache": true}}', { font: { ascii: "Consolas", hAnsi: "Consolas" }, size: 18 })]),
-  P([run('{"ok": true, "result": true, "meta": {"from_cache": false, "took_ms": 0}}', { font: { ascii: "Consolas", hAnsi: "Consolas" }, size: 18 })]),
+  P([run('{"mode": "calc", "data": {"expr": "1 < 2"}, "options": {"cache": true}}')]),
+  P([run('{"ok": true, "result": true, "meta": {"from_cache": false, "took_ms": 0}}')]),
   P("למה צריך framing: TCP מעביר זרם של בתים, בלי גבולות בין הודעות. מה ששלחנו ב-send אחד יכול להגיע בכמה קריאות recv, ושתי הודעות יכולות להגיע יחד בקריאת recv אחת. לכן צריך כלל שאומר איפה הודעה נגמרת. הפונקציה recv_line ב-framing.py צוברת בתים בחוצץ עד שהיא מוצאת \\n, מחזירה את ההודעה, ושומרת את מה שנשאר בחוצץ להודעה הבאה."),
   P("למה בחרנו בתו \\n כסימן לסוף הודעה: json.dumps בלי indent אף פעם לא מוציא ירידת שורה אמיתית, כי ירידת שורה בתוך מחרוזת נכתבת כ-\\n מילולי. לכן התו לא יכול להופיע באמצע הודעה. היתרון לעומת קידומת אורך הוא פשטות ונוחות לדיבוג: כל הודעה היא שורה, וכך רואים אותה גם ב-Follow TCP Stream. החיסרון הוא שצריך לסרוק את הבתים כדי למצוא את סוף ההודעה, ולכן הגבלנו הודעה ל-1 MiB כדי שלקוח ששולח בלי \\n לא ימלא את הזיכרון."),
-  P(["תשובת שגיאה היא ", L("{\"ok\": false, \"error\": \"...\"}"), ", וההודעה מתחילה בקידומת קבועה שמתארת את סוג השגיאה, למשל Bad request או Bad expression (הטבלה המלאה ב-protocol.md). אחרי שגיאה החיבור נשאר פתוח. החריג היחיד הוא הודעה גדולה מדי: אחריה השרת סוגר את החיבור. ביטוי לוגי או השוואה מחזירים בוליאני של JSON (true / false), כמו בדוגמה למעלה, וביטוי חשבוני מחזיר מספר עשרוני (למשל sqrt(16) מחזיר 4.0)."]),
+  P(["תשובת שגיאה היא ", L("{\"ok\": false, \"error\": \"...\"}"), ", וההודעה מתחילה בקידומת קבועה שמתארת את סוג השגיאה, למשל Bad request או Bad expression (הטבלה המלאה ב-protocol.md). אחרי שגיאה החיבור נשאר פתוח. ", new TextRun({ break: 1 }), "החריג היחיד הוא הודעה גדולה מדי שאחריה השרת סוגר את החיבור. ביטוי לוגי או השוואה מחזירים בוליאני של JSON (true / false), כמו בדוגמה למעלה, וביטוי חשבוני מחזיר מספר עשרוני (למשל sqrt(16) מחזיר 4.0)."]),
 
   H2("4. החלטות תכנון"),
   table(["נושא", "ההחלטה שלנו", "למה"], [
@@ -208,7 +206,7 @@ const body = [
 
   H2("6. הרצה ובדיקות"),
   ...IMG(["הרצת הבדיקות: ", { ltr: "py -m pytest tests/ -q" }, " – 7 passed"], "a_pytest.png"),
-  P(["כל 7 הבדיקות עברו. הבדיקות מרימות שרת ופרוקסי אמיתיים ושולחות אליהם בקשות. השורות מעל התוצאה הן ההדפסות של השרת והפרוקסי בזמן הבדיקות, ולמשל בשורה ", L("hits=1, misses=2"), " רואים את בדיקת הפרוקסי: hit אחד ושני miss."]),
+  P(["כל 7 הבדיקות עברו. ", new TextRun({ break: 1 }), "הבדיקות מרימות שרת ופרוקסי אמיתיים ושולחות אליהם בקשות. השורות מעל התוצאה הן ההדפסות של השרת והפרוקסי בזמן הבדיקות, ולמשל בשורה ", L("hits=1, misses=2"), " רואים את בדיקת הפרוקסי: hit אחד ושני miss."]),
   ...IMG(["הלקוח האינטראקטיבי – התפריט, וביטוי חשבוני מוכן: ", { ltr: "1+2*3" }], "a_client1.png"),
   ...IMG(["ביטוי לוגי ", { ltr: "1 < 2 and 3 >= 4" }, " ובקשת GPT"], "a_client2.png"),
   P(["הלקוח מציג תפריט, ושלוש הבקשות נשלחו על אותו חיבור. הביטוי ", L("1+2*3"), " מחזיר 7.0: כפל לפני חיבור, ותוצאה חשבונית מוחזרת כמספר עשרוני. הביטוי ", L("1 < 2 and 3 >= 4"), " מחזיר false, כלומר בוליאני של JSON ולא 0. בקשת gpt מחזירה את התשובה ", L("[GPT-STUB] Received a prompt of 5 characters"), " מה-stub שהיה בשלד, כי לא חיברנו מודל אמיתי ואין לנו מפתח API. בכל התשובות from_cache: false, כי כל בקשה נשלחה פעם ראשונה."]),
@@ -337,16 +335,19 @@ const doc = new Document({
   creator: "EX2",
   title: "EX2 – Application Layer Lab",
   styles: {
-    default: { document: { run: { font: FONT, size: 22, sizeComplexScript: 22 } } },
+    default: { document: {
+      run: { font: FONT, size: SIZE, sizeComplexScript: SIZE },
+      paragraph: { spacing: { line: 360 } }, // 1.5 line spacing
+    } },
     paragraphStyles: [
       { id: "Title", name: "Title", basedOn: "Normal", next: "Normal",
-        run: { font: FONT, size: 40, sizeComplexScript: 40, bold: true, boldComplexScript: true, color: "1F3864" },
+        run: { font: FONT, size: SIZE, sizeComplexScript: SIZE, bold: true, boldComplexScript: true, color: "1F3864" },
         paragraph: { bidirectional: true, spacing: { before: 0, after: 160 }, keepNext: true } },
       { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true,
-        run: { font: FONT, size: 32, sizeComplexScript: 32, bold: true, boldComplexScript: true, color: "1F3864" },
+        run: { font: FONT, size: SIZE, sizeComplexScript: SIZE, bold: true, boldComplexScript: true, color: "1F3864" },
         paragraph: { bidirectional: true, spacing: { before: 360, after: 160 }, keepNext: true, outlineLevel: 0 } },
       { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true,
-        run: { font: FONT, size: 26, sizeComplexScript: 26, bold: true, boldComplexScript: true, color: "2E75B6" },
+        run: { font: FONT, size: SIZE, sizeComplexScript: SIZE, bold: true, boldComplexScript: true, color: "2E75B6" },
         paragraph: { bidirectional: true, spacing: { before: 240, after: 120 }, keepNext: true, outlineLevel: 1 } },
     ],
   },
