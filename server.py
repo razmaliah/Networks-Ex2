@@ -1,16 +1,16 @@
 # server.py
 """
-EX2 - Application-layer lab: JSON-over-TCP server (student skeleton)
+EX2 - Application-layer lab: JSON-over-TCP server
 
 Run:
     python server.py --host 127.0.0.1 --port 5555 --cache-size 128
 
 The server accepts TCP connections, reads application-layer messages
-(the skeleton suggests ONE JSON object per line, terminated by "\\n"),
-and answers each one with a single JSON response. Two request types must
-be supported: mode="calc" and mode="gpt" (see your protocol.md).
+(ONE JSON object per line, terminated by "\\n" - see protocol.md), and
+answers each one with a single JSON response. Two request types are
+supported: mode="calc" and mode="gpt".
 
-What is GIVEN (you may keep, change or rewrite it - just keep the requirements):
+Given in the course skeleton:
     LRUCache        - small LRU cache based on OrderedDict (server-side cache).
     safe_eval_expr  - safe ARITHMETIC evaluation using the `ast` module. No eval()!
     call_gpt        - stub that answers without any API key.
@@ -18,17 +18,22 @@ What is GIVEN (you may keep, change or rewrite it - just keep the requirements):
     send_json       - serialises a response dict and writes it to the socket.
     serve           - accept loop, one thread per client connection.
 
-What YOU must complete (search the file for "TODO"):
-    TODO 1  recv_line()      framing: read ONE complete message from the byte stream.
-    TODO 2  handle_client()  persistent connection + error handling.
-    TODO 3  _eval_node()     comparisons (< <= == != > >=) and and / or / not.
-    TODO 4  safe_eval_expr() decide how a boolean result is returned (document it!).
-    TODO 5  (optional) call_gpt() - talk to a real model. Key goes in .env, NEVER in git/ZIP.
+Implemented by us (the skeleton's TODOs):
+    recv_line()      framing, in framing.py (shared with client.py and proxy.py).
+    handle_client()  persistent connection: many requests per connection, and
+                     an error response (connection stays open) for bad JSON,
+                     unknown mode, invalid expression; a disconnect in the
+                     middle of a message is handled without crashing.
+    _eval_node()     comparisons (< <= == != > >=, also chained: 1 < 2 < 3)
+                     and and / or / not.
+    safe_eval_expr() a boolean result stays a bool -> JSON true / false;
+                     an arithmetic result is a float -> JSON number.
+                     Limits on expression length and exponent size.
+    serve()          accept() wakes up every ACCEPT_POLL_SECONDS so Ctrl+C
+                     stops the server on Windows (needed for scenario 3).
 
-Enabling real GPT calls (optional):
-    1. pip install -r requirements.txt
-    2. copy .example.env to .env and put your key there
-    3. implement the real call inside call_gpt()
+Not implemented (optional in the assignment):
+    call_gpt() still uses the stub - no API key is needed to run the system.
 """
 import argparse
 import ast
@@ -84,7 +89,7 @@ class LRUCache:
 
 
 # ======================================================================
-# Safe expression evaluation (GIVEN for arithmetic, TODO for booleans)
+# Safe expression evaluation (GIVEN for arithmetic, booleans added by us)
 # ======================================================================
 # We never call eval(). The expression is parsed into an AST and only the
 # node types / operators / functions listed below are allowed. Anything
@@ -218,16 +223,15 @@ def safe_eval_expr(expr: str):
 
 
 # ======================================================================
-# GPT component (GIVEN stub, optional real implementation)
+# GPT component (GIVEN stub - we did not add a real model, it is optional)
 # ======================================================================
 def call_gpt(prompt: str) -> str:
     """
     Default fallback so the whole system runs WITHOUT an API key.
 
-    TODO 5 (optional): replace the body with a real call to a model of your
-    choice. Load the key from .env (python-dotenv) - never hard-code it and
-    never put .env in the ZIP. Keep the stub as a fallback when no key is set,
-    and never send personal data to an external service.
+    The request still travels through our protocol (mode="gpt"), which is
+    what the assignment checks. A real model call would go here, with the
+    key loaded from .env (never hard-coded, never in the ZIP).
     """
     return f"[GPT-STUB] Received a prompt of {len(prompt)} characters."
 
@@ -292,7 +296,7 @@ def handle_request(msg: Dict[str, Any], cache: LRUCache) -> Dict[str, Any]:
 
 
 # ======================================================================
-# Framing (TODO 1) and per-connection loop (TODO 2)
+# Framing and per-connection loop (implemented by us)
 # ======================================================================
 # send_json() and recv_line() live in framing.py (shared with client.py and
 # proxy.py) so all three components frame messages in exactly the same way.

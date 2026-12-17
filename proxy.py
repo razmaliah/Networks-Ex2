@@ -1,6 +1,6 @@
 # proxy.py
 """
-EX2 - Caching proxy (student skeleton)
+EX2 - Caching proxy
 
         client  <--TCP-->  proxy  <--TCP-->  server
 
@@ -9,26 +9,29 @@ Run:
     python client.py --host 127.0.0.1 --port 5554 --mode calc --expr "sqrt(16)"
 
 The proxy speaks the SAME application protocol as the server (protocol.md),
-so the client cannot tell them apart. Note that simply copying bytes in
-both directions would not be enough: the proxy would then have no idea
-where one request ends and the next begins, so it could never answer from
-a cache. The proxy must therefore:
+so the client cannot tell them apart. Simply copying bytes in both
+directions would not be enough: the proxy would then have no idea where
+one request ends and the next begins, so it could never answer from a
+cache. The proxy therefore:
     1. read ONE complete request from the client (framing),
     2. look it up in its cache,
     3. on a HIT  answer the client itself - the server is never contacted,
     4. on a MISS forward the request to the server, store the answer, reply,
     5. keep working (for cached requests!) when the server is down.
 
-What is GIVEN:
+Given in the course skeleton:
     argument parsing, the listening socket, one thread per client connection,
     the overall shape of handle_client().
 
-What YOU must complete (search for "TODO"):
-    TODO 1  recv_line()          framing - same contract as in server.py
-    TODO 2  cache_key()          what makes two requests "the same request"?
-    TODO 3  ProxyCache           storage + eviction policy (LRU or another, explain it)
-    TODO 4  forward_to_server()  one request to the real server, one response back
-    TODO 5  handle_client()      hit / miss / server-down logic, many requests per connection
+Implemented by us (the skeleton's TODOs):
+    recv_line()          framing, in framing.py (same code as server and client).
+    cache_key()          mode + data with sort_keys; options are NOT part of the key.
+    ProxyCache           LRU on an OrderedDict, with a lock (shared by all threads).
+    forward_to_server()  a NEW TCP connection to the server for every miss.
+    handle_client()      many requests per connection; hit / miss / bypass
+                         (options.cache = false); only ok=true answers are
+                         cached; adds meta.proxy_cache; "Server unavailable"
+                         error when the server is down.
 """
 import argparse
 import json
@@ -59,7 +62,7 @@ def make_error(message: str) -> Dict[str, Any]:
 
 
 # ======================================================================
-# Cache (TODO 2, TODO 3)
+# Cache (implemented by us)
 # ======================================================================
 def cache_key(request: Dict[str, Any]) -> str:
     """
@@ -129,7 +132,7 @@ class ProxyCache:
 
 
 # ======================================================================
-# Upstream (TODO 4)
+# Upstream (implemented by us)
 # ======================================================================
 def forward_to_server(server_host: str, server_port: int,
                       request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -164,7 +167,7 @@ def forward_to_server(server_host: str, server_port: int,
 
 
 # ======================================================================
-# Per-client loop (TODO 5)
+# Per-client loop (implemented by us)
 # ======================================================================
 def handle_client(conn: socket.socket, addr, cache: ProxyCache,
                   server_host: str, server_port: int) -> None:
