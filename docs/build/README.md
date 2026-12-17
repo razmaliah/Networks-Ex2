@@ -36,3 +36,5 @@ Every Hebrew run is right-to-left, and Word reorders code inside such a run
 (`1/0` shows as `/01`, `2 +` as `+ 2`). `run()` in `build.js` therefore splits
 mixed text: Hebrew goes to RTL runs, code and English to LTR runs. For text it
 cannot split well (e.g. a JSON object), wrap it explicitly with `L("...")`.
+Do not add LRM marks (U+200E) around LTR runs: Word then shows `4.0` as `0.4`
+and `1/0` as `0/1`. A plain LTR run is displayed correctly.

@@ -19,14 +19,14 @@ const TABLE_W = 9026; // A4 width (11906) minus 2 x 1440 margins
 // Every run used to be rightToLeft, which makes Word reorder code inside it
 // ("1/0" -> "/01", "2 +" -> "+ 2"). run() now splits mixed text the way Word
 // does when you type: Hebrew in RTL runs, code / English in LTR runs.
-const LRM = String.fromCharCode(0x200E); // strong LTR mark, for runs with no Latin letter
+// Do NOT wrap LTR runs in LRM (U+200E) marks: Word then reverses runs that
+// have no Latin letter ("4.0" -> "0.4", "1/0" -> "0/1", "25–26" -> "26–25").
+// A plain LTR run displays them correctly (checked by exporting to PDF).
 const HEB = /[֐-׿]/;
 const STRONG_L = /[A-Za-z0-9]/;
 const OPS = "+-*/=<>%";
 const rtlRun = (text, o) => new TextRun({ text, rightToLeft: true, font: FONT, ...o });
-const L = (text, o = {}) => new TextRun({
-  text: /[A-Za-z]/.test(text) ? text : LRM + text + LRM, rightToLeft: false, font: FONT, ...o,
-});
+const L = (text, o = {}) => new TextRun({ text, rightToLeft: false, font: FONT, ...o });
 const count = (s, ch) => s.split(ch).length - 1;
 
 function run(text, o = {}) {
@@ -177,12 +177,13 @@ const body = [
   P([run('{"ok": true, "result": true, "meta": {"from_cache": false, "took_ms": 0}}')]),
   P("למה צריך framing: TCP מעביר זרם של בתים, בלי גבולות בין הודעות. מה ששלחנו ב-send אחד יכול להגיע בכמה קריאות recv, ושתי הודעות יכולות להגיע יחד בקריאת recv אחת. לכן צריך כלל שאומר איפה הודעה נגמרת. הפונקציה recv_line ב-framing.py צוברת בתים בחוצץ עד שהיא מוצאת \\n, מחזירה את ההודעה, ושומרת את מה שנשאר בחוצץ להודעה הבאה."),
   P("למה בחרנו בתו \\n כסימן לסוף הודעה: json.dumps בלי indent אף פעם לא מוציא ירידת שורה אמיתית, כי ירידת שורה בתוך מחרוזת נכתבת כ-\\n מילולי. לכן התו לא יכול להופיע באמצע הודעה. היתרון לעומת קידומת אורך הוא פשטות ונוחות לדיבוג: כל הודעה היא שורה, וכך רואים אותה גם ב-Follow TCP Stream. החיסרון הוא שצריך לסרוק את הבתים כדי למצוא את סוף ההודעה, ולכן הגבלנו הודעה ל-1 MiB כדי שלקוח ששולח בלי \\n לא ימלא את הזיכרון."),
-  P(["תשובת שגיאה היא ", L("{\"ok\": false, \"error\": \"...\"}"), ", וההודעה מתחילה בקידומת קבועה שמתארת את סוג השגיאה, למשל Bad request או Bad expression (הטבלה המלאה ב-protocol.md). אחרי שגיאה החיבור נשאר פתוח. ", new TextRun({ break: 1 }), "החריג היחיד הוא הודעה גדולה מדי שאחריה השרת סוגר את החיבור. ביטוי לוגי או השוואה מחזירים בוליאני של JSON (true / false), כמו בדוגמה למעלה, וביטוי חשבוני מחזיר מספר עשרוני (למשל sqrt(16) מחזיר 4.0)."]),
+  P([B("תשובת הצלחה: "), L("{\"ok\": true, \"result\": ..., \"meta\": {...}}"), ". ב-result נמצאת התוצאה (מספר, true / false או מחרוזת), וב-meta מידע על המטמון ועל זמן העיבוד."].flat()),
+  P([B("תשובת שגיאה: "), L("{\"ok\": false, \"error\": \"...\"}"), ". ב-error יש הסבר שמתחיל בסוג השגיאה, למשל Bad request או Bad expression. אחרי שגיאה החיבור נשאר פתוח, חוץ מהודעה גדולה מדי. הפירוט המלא של השדות נמצא ב-protocol.md."].flat()),
 
   H2("4. החלטות תכנון"),
   table(["נושא", "ההחלטה שלנו", "למה"], [
     ["תוצאה בוליאנית", "JSON true / false", "ל-JSON יש טיפוס בוליאני. אם היינו מחזירים 1.0 או 0.0, הלקוח לא היה יכול להבדיל בין תוצאה של השוואה לבין מספר."],
-    ["and / or", "עוצרים מוקדם, אבל תמיד מחזירים בוליאני (1 and 2 → true)", "עצירה מוקדמת כמו ב-Python: 0 and 1/0 מחזיר false ולא נכשל בחלוקה באפס. מצד שני, ביטוי לוגי תמיד מחזיר true / false, ולא ערך כמו 2 (שזה מה ש-Python מחזיר עבור 1 and 2)."],
+    ["and / or", "ביטוי לוגי תמיד מחזיר true או false", "ב-Python הביטוי 1 and 2 מחזיר 2. אצלנו הוא מחזיר true, כדי שכל ביטוי לוגי יחזיר תשובה מאותו סוג."],
     ["מפתח המטמון", "mode + data (בלי options), עם sort_keys", "options לא משנה את התוצאה, רק אם להשתמש במטמון. ל-mode ול-data זהים יש אותה תשובה. sort_keys מבטיח שאותה בקשה, עם סדר שדות שונה, תקבל אותו מפתח."],
     ["options.cache = false", "לא קוראים מהמטמון ולא שומרים בו (bypass)", "הלקוח ביקש במפורש תשובה טרייה. bypass גם לא כותב למטמון, כך שבקשה כזו לא משנה את מה שכבר שמור בו."],
     ["מה נשמר במטמון", "רק תשובות ok = true", "שגיאה יכולה להיות זמנית (שרת לא זמין, Internal error), ולא נרצה להמשיך להחזיר אותה מהמטמון. זה גם חוסך מקום במטמון המוגבל."],
