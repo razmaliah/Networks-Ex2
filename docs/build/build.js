@@ -145,7 +145,7 @@ const W2 = [3000, 6026];
 const body = [
   new Paragraph({ heading: HeadingLevel.TITLE, bidirectional: true, children: run("מטלה 2 – מעבדת שכבת האפליקציה") }),
   P([run("רשתות תקשורת · אוניברסיטת אריאל", { color: GRAY })]),
-  P([B("מגישים: "), run("[שם + ת\"ז]", { italics: true, color: GRAY }), run("   ·   "), run("[שם + ת\"ז]", { italics: true, color: GRAY })]),
+  P([B("מגישים: "), run("רז מליח ושיראל כהן")].flat()),
   P([B("ריפו: "), run("https://github.com/razmaliah/Networks-Ex2")]),
 
   // ---------------------------------------------------------------- Part A
