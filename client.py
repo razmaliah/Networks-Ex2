@@ -1,8 +1,8 @@
 # client.py
 """
-EX2 - JSON-over-TCP client (student skeleton)
+EX2 - JSON-over-TCP client
 
-Two ways to use it (both must work when you are done):
+Two ways to use it:
 
   one-shot (handy for scripts and for the examples in the assignment):
       python client.py --host 127.0.0.1 --port 5555 --mode calc --expr "1+2*3"
@@ -15,17 +15,19 @@ Two ways to use it (both must work when you are done):
 The client does not know (or care) whether host:port is the real server or
 the proxy - that is the whole point of the proxy being protocol-compatible.
 
-What is GIVEN:
-    build_calc_request / build_gpt_request  - request dicts (match protocol.md!)
+Given in the course skeleton:
+    build_calc_request / build_gpt_request  - request dicts (match protocol.md)
     PRESET_EXPRESSIONS                      - ready-made expressions for the menu
     print_response                          - pretty printer
     main                                    - argument parsing and routing
 
-What YOU must complete (search for "TODO"):
-    TODO 1  recv_line()            framing - same contract as in server.py
-    TODO 2  Connection.request()   send one request, wait for its ONE response
-    TODO 3  Connection.close()     close the connection cleanly (look for the FIN in Wireshark)
-    TODO 4  interactive_loop()     menu: preset / typed expression / GPT prompt / quit
+Implemented by us (the skeleton's TODOs):
+    recv_line()            framing, in framing.py (same code as server and proxy).
+    Connection.request()   sends one framed request and waits for its ONE response.
+    Connection.close()     shutdown() + close(), so the other side sees a FIN;
+                           calling it twice is safe.
+    interactive_loop()     menu: preset expression / typed expression / GPT prompt /
+                           toggle the cache option / quit - all over ONE connection.
 """
 import argparse
 import json
@@ -35,8 +37,8 @@ from typing import Any, Dict, Optional
 
 from framing import MessageTooLarge, recv_line, send_json  # shared framing (see framing.py)
 
-# A few expressions the user can pick from the menu. The last ones are only
-# useful once the server supports comparisons and and/or/not (server TODO 3).
+# A few expressions the user can pick from the menu. The last ones use the
+# comparisons and and/or/not that we added to the server.
 PRESET_EXPRESSIONS = [
     "1+2*3",
     "sin(max(2, 3*4, 5) / 7) * 3",
@@ -73,7 +75,7 @@ def print_response(resp: Optional[Dict[str, Any]]) -> None:
 
 
 # ======================================================================
-# One open connection (TODO 2, TODO 3)
+# One open connection (implemented by us)
 # ======================================================================
 class Connection:
     """
@@ -153,7 +155,7 @@ def request(host: str, port: int, payload: Dict[str, Any]) -> Optional[Dict[str,
 
 
 # ======================================================================
-# Interactive mode (TODO 4)
+# Interactive mode (implemented by us)
 # ======================================================================
 MENU = """
 --- EX2 client -------------------------------------------

@@ -4,13 +4,14 @@
 const fs = require("fs");
 const {
   Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell,
-  WidthType, ShadingType, BorderStyle, LevelFormat, PageBreak, TableOfContents, ImageRun, AlignmentType,
+  WidthType, ShadingType, BorderStyle, LevelFormat, PageBreak, ImageRun, AlignmentType,
 } = require("docx");
 const path = require("path");
 const MEDIA = process.argv[3] || path.join(__dirname, "images");
 
 const OUT = process.argv[2] || path.join(__dirname, "..", "EX2_submission.docx");
-const FONT = { ascii: "Arial", hAnsi: "Arial", cs: "Arial", eastAsia: "Arial" };
+const FONT = { ascii: "David", hAnsi: "David", cs: "David", eastAsia: "David" };
+const SIZE = 24; // half-points: 12 pt everywhere, headings included
 const GRAY = "666666";
 const TABLE_W = 9026; // A4 width (11906) minus 2 x 1440 margins
 
@@ -18,14 +19,14 @@ const TABLE_W = 9026; // A4 width (11906) minus 2 x 1440 margins
 // Every run used to be rightToLeft, which makes Word reorder code inside it
 // ("1/0" -> "/01", "2 +" -> "+ 2"). run() now splits mixed text the way Word
 // does when you type: Hebrew in RTL runs, code / English in LTR runs.
-const LRM = String.fromCharCode(0x200E); // strong LTR mark, for runs with no Latin letter
+// Do NOT wrap LTR runs in LRM (U+200E) marks: Word then reverses runs that
+// have no Latin letter ("4.0" -> "0.4", "1/0" -> "0/1", "25–26" -> "26–25").
+// A plain LTR run displays them correctly (checked by exporting to PDF).
 const HEB = /[֐-׿]/;
 const STRONG_L = /[A-Za-z0-9]/;
 const OPS = "+-*/=<>%";
 const rtlRun = (text, o) => new TextRun({ text, rightToLeft: true, font: FONT, ...o });
-const L = (text, o = {}) => new TextRun({
-  text: /[A-Za-z]/.test(text) ? text : LRM + text + LRM, rightToLeft: false, font: FONT, ...o,
-});
+const L = (text, o = {}) => new TextRun({ text, rightToLeft: false, font: FONT, ...o });
 const count = (s, ch) => s.split(ch).length - 1;
 
 function run(text, o = {}) {
@@ -92,10 +93,10 @@ function IMG(caption, file) {
   const width = Math.min(maxW, w), height = Math.round(h * width / w);
   return [
     new Paragraph({ bidirectional: true, keepNext: true, spacing: { before: 160, after: 60 },
-      children: [run("📸 ", { color: "2E75B6" }), ...[].concat(caption).map((c) => {
+      children: [].concat(caption).map((c) => {
         const o = { bold: true, boldComplexScript: true, color: "1F3864" };
         return typeof c === "string" ? run(c, o) : L(c.ltr, o);
-      })].flat() }),
+      }).flat() }),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 },
       children: [new ImageRun({ type: "png", data, transformation: { width, height } })] }),
   ];
@@ -144,11 +145,8 @@ const W2 = [3000, 6026];
 const body = [
   new Paragraph({ heading: HeadingLevel.TITLE, bidirectional: true, children: run("מטלה 2 – מעבדת שכבת האפליקציה") }),
   P([run("רשתות תקשורת · אוניברסיטת אריאל", { color: GRAY })]),
-  P([B("מגישים: "), run("[שם + ת\"ז]", { italics: true, color: GRAY }), run("   ·   "), run("[שם + ת\"ז]", { italics: true, color: GRAY })]),
+  P([B("מגישים: "), run("רז מליח ושיראל כהן")].flat()),
   P([B("ריפו: "), run("https://github.com/razmaliah/Networks-Ex2")]),
-  new TableOfContents("תוכן עניינים", { hyperlink: true, headingStyleRange: "1-2" }),
-  P([run("(לעדכון תוכן העניינים: קליק ימני עליו ← Update Field)", { italics: true, color: GRAY })]),
-  pageBreak(),
 
   // ---------------------------------------------------------------- Part A
   H1("חלק א: מערכת בשכבת האפליקציה"),
@@ -175,16 +173,17 @@ const body = [
   H2("3. הפרוטוקול ומנגנון ה-framing"),
   P("התיאור המלא נמצא ב-protocol.md. כאן מסבירים את העיקר ואת הסיבות לבחירות."),
   P([B("דוגמת בקשה ותשובה:")]),
-  P([run('{"mode": "calc", "data": {"expr": "1 < 2"}, "options": {"cache": true}}', { font: { ascii: "Consolas", hAnsi: "Consolas" }, size: 18 })]),
-  P([run('{"ok": true, "result": true, "meta": {"from_cache": false, "took_ms": 0}}', { font: { ascii: "Consolas", hAnsi: "Consolas" }, size: 18 })]),
+  P([run('{"mode": "calc", "data": {"expr": "1 < 2"}, "options": {"cache": true}}')]),
+  P([run('{"ok": true, "result": true, "meta": {"from_cache": false, "took_ms": 0}}')]),
   P("למה צריך framing: TCP מעביר זרם של בתים, בלי גבולות בין הודעות. מה ששלחנו ב-send אחד יכול להגיע בכמה קריאות recv, ושתי הודעות יכולות להגיע יחד בקריאת recv אחת. לכן צריך כלל שאומר איפה הודעה נגמרת. הפונקציה recv_line ב-framing.py צוברת בתים בחוצץ עד שהיא מוצאת \\n, מחזירה את ההודעה, ושומרת את מה שנשאר בחוצץ להודעה הבאה."),
   P("למה בחרנו בתו \\n כסימן לסוף הודעה: json.dumps בלי indent אף פעם לא מוציא ירידת שורה אמיתית, כי ירידת שורה בתוך מחרוזת נכתבת כ-\\n מילולי. לכן התו לא יכול להופיע באמצע הודעה. היתרון לעומת קידומת אורך הוא פשטות ונוחות לדיבוג: כל הודעה היא שורה, וכך רואים אותה גם ב-Follow TCP Stream. החיסרון הוא שצריך לסרוק את הבתים כדי למצוא את סוף ההודעה, ולכן הגבלנו הודעה ל-1 MiB כדי שלקוח ששולח בלי \\n לא ימלא את הזיכרון."),
-  P(["תשובת שגיאה היא ", L("{\"ok\": false, \"error\": \"...\"}"), ", וההודעה מתחילה בקידומת קבועה שמתארת את סוג השגיאה, למשל Bad request או Bad expression (הטבלה המלאה ב-protocol.md). אחרי שגיאה החיבור נשאר פתוח. החריג היחיד הוא הודעה גדולה מדי: אחריה השרת סוגר את החיבור. ביטוי לוגי או השוואה מחזירים בוליאני של JSON (true / false), כמו בדוגמה למעלה, וביטוי חשבוני מחזיר מספר עשרוני (למשל sqrt(16) מחזיר 4.0)."]),
+  P([B("תשובת הצלחה: "), L("{\"ok\": true, \"result\": ..., \"meta\": {...}}"), ". ב-result נמצאת התוצאה (מספר, true / false או מחרוזת), וב-meta מידע על המטמון ועל זמן העיבוד."].flat()),
+  P([B("תשובת שגיאה: "), L("{\"ok\": false, \"error\": \"...\"}"), ". ב-error יש הסבר שמתחיל בסוג השגיאה, למשל Bad request או Bad expression. אחרי שגיאה החיבור נשאר פתוח, חוץ מהודעה גדולה מדי. הפירוט המלא של השדות נמצא ב-protocol.md."].flat()),
 
   H2("4. החלטות תכנון"),
   table(["נושא", "ההחלטה שלנו", "למה"], [
     ["תוצאה בוליאנית", "JSON true / false", "ל-JSON יש טיפוס בוליאני. אם היינו מחזירים 1.0 או 0.0, הלקוח לא היה יכול להבדיל בין תוצאה של השוואה לבין מספר."],
-    ["and / or", "עוצרים מוקדם, אבל תמיד מחזירים בוליאני (1 and 2 → true)", "עצירה מוקדמת כמו ב-Python: 0 and 1/0 מחזיר false ולא נכשל בחלוקה באפס. מצד שני, ביטוי לוגי תמיד מחזיר true / false, ולא ערך כמו 2 (שזה מה ש-Python מחזיר עבור 1 and 2)."],
+    ["and / or", "ביטוי לוגי תמיד מחזיר true או false", "ב-Python הביטוי 1 and 2 מחזיר 2. אצלנו הוא מחזיר true, כדי שכל ביטוי לוגי יחזיר תשובה מאותו סוג."],
     ["מפתח המטמון", "mode + data (בלי options), עם sort_keys", "options לא משנה את התוצאה, רק אם להשתמש במטמון. ל-mode ול-data זהים יש אותה תשובה. sort_keys מבטיח שאותה בקשה, עם סדר שדות שונה, תקבל אותו מפתח."],
     ["options.cache = false", "לא קוראים מהמטמון ולא שומרים בו (bypass)", "הלקוח ביקש במפורש תשובה טרייה. bypass גם לא כותב למטמון, כך שבקשה כזו לא משנה את מה שכבר שמור בו."],
     ["מה נשמר במטמון", "רק תשובות ok = true", "שגיאה יכולה להיות זמנית (שרת לא זמין, Internal error), ולא נרצה להמשיך להחזיר אותה מהמטמון. זה גם חוסך מקום במטמון המוגבל."],
@@ -208,7 +207,7 @@ const body = [
 
   H2("6. הרצה ובדיקות"),
   ...IMG(["הרצת הבדיקות: ", { ltr: "py -m pytest tests/ -q" }, " – 7 passed"], "a_pytest.png"),
-  P(["כל 7 הבדיקות עברו. הבדיקות מרימות שרת ופרוקסי אמיתיים ושולחות אליהם בקשות. השורות מעל התוצאה הן ההדפסות של השרת והפרוקסי בזמן הבדיקות, ולמשל בשורה ", L("hits=1, misses=2"), " רואים את בדיקת הפרוקסי: hit אחד ושני miss."]),
+  P(["כל 7 הבדיקות עברו. ", new TextRun({ break: 1 }), "הבדיקות מרימות שרת ופרוקסי אמיתיים ושולחות אליהם בקשות. השורות מעל התוצאה הן ההדפסות של השרת והפרוקסי בזמן הבדיקות, ולמשל בשורה ", L("hits=1, misses=2"), " רואים את בדיקת הפרוקסי: hit אחד ושני miss."]),
   ...IMG(["הלקוח האינטראקטיבי – התפריט, וביטוי חשבוני מוכן: ", { ltr: "1+2*3" }], "a_client1.png"),
   ...IMG(["ביטוי לוגי ", { ltr: "1 < 2 and 3 >= 4" }, " ובקשת GPT"], "a_client2.png"),
   P(["הלקוח מציג תפריט, ושלוש הבקשות נשלחו על אותו חיבור. הביטוי ", L("1+2*3"), " מחזיר 7.0: כפל לפני חיבור, ותוצאה חשבונית מוחזרת כמספר עשרוני. הביטוי ", L("1 < 2 and 3 >= 4"), " מחזיר false, כלומר בוליאני של JSON ולא 0. בקשת gpt מחזירה את התשובה ", L("[GPT-STUB] Received a prompt of 5 characters"), " מה-stub שהיה בשלד, כי לא חיברנו מודל אמיתי ואין לנו מפתח API. בכל התשובות from_cache: false, כי כל בקשה נשלחה פעם ראשונה."]),
@@ -254,9 +253,8 @@ const body = [
   ...IMG("בקשה 1 – sqrt(16): proxy_cache: miss (הפרוקסי העביר לשרת)", "image9.png"),
   ...IMG("בקשה 2 – sqrt(16) שוב: proxy_cache: hit (הפרוקסי ענה מהמטמון)", "image8.png"),
   ...IMG("בקשה 3 – sqrt(25): proxy_cache: miss", "image12.png"),
-  ...IMG("Wireshark – ב-miss יש חיבור לפורט 5555 (SYN … FIN), וב-hit (זמן 150) יש חבילות רק בפורט 5554", "image11.png"),
-  P("בבקשה הראשונה (miss), מיד אחרי שהבקשה מגיעה לפורט 5554 (חבילה 4) הפרוקסי פותח חיבור חדש לפורט 5555 (SYN בחבילה 6), שולח את הבקשה, מקבל תשובה וסוגר את החיבור (FIN בחבילות 13–16). רק אחר כך התשובה חוזרת ללקוח (חבילה 17). בבקשה השנייה (hit, זמן 63.9 שנ', חבילות 19–22) יש רק ארבע חבילות, כולן בפורט 5554: בקשה, ACK, תשובה, ACK. אין אף חבילה בפורט 5555, כלומר הפרוקסי ענה מהמטמון ולא פנה לשרת. בבקשה השלישית (miss, זמן 150.6) שוב רואים חיבור חדש לשרת (חבילות 25–35)."),,
-  ...IMG("Statistics → Conversations → TCP: חיבור אחד לקוח↔פרוקסי (5554) ורק שני חיבורים פרוקסי↔שרת (5555) – ה-hit לא פתח חיבור", "s2_conversations.png"),
+  ...IMG("Wireshark – ב-miss יש חיבור לפורט 5555 (SYN … FIN), וב-hit יש חבילות רק בפורט 5554 (צילום מההקלטה החיה, ולכן מספרי החבילות והזמנים בו שונים מהקובץ השמור)", "image11.png"),  P("בבקשה הראשונה (miss), מיד אחרי שהבקשה מגיעה לפורט 5554 (חבילה 4) הפרוקסי פותח חיבור חדש לפורט 5555 (SYN בחבילה 6), שולח את הבקשה, מקבל תשובה וסוגר את החיבור (FIN בחבילות 13–16). רק אחר כך התשובה חוזרת ללקוח (חבילה 17). בבקשה השנייה (hit, זמן 63.9 שנ', חבילות 19–22) יש רק ארבע חבילות, כולן בפורט 5554: בקשה, ACK, תשובה, ACK. אין אף חבילה בפורט 5555, כלומר הפרוקסי ענה מהמטמון ולא פנה לשרת. בבקשה השלישית (miss, זמן 150.6) שוב רואים חיבור חדש לשרת (חבילות 25–35)."),,
+  ...IMG("Statistics > Conversations > TCP:חיבור אחד לקוח↔פרוקסי (5554) ורק שני חיבורים פרוקסי↔שרת (5555) – ה-hit לא פתח חיבור", "s2_conversations.png"),
   P("נשלחו 3 בקשות, אבל רק 2 מהן היו miss: sqrt(16) בפעם הראשונה ו-sqrt(25). בכל miss הפרוקסי פותח חיבור חדש לשרת וסוגר אותו אחרי התשובה, ולכן יש 2 חיבורים לפורט 5555 (stream 1 ו-stream 2, 11 חבילות כל אחד). בקשת ה-hit נענתה מהמטמון ולא פתחה חיבור. מצד הלקוח יש חיבור אחד בלבד לפרוקסי (stream 0, 19 חבילות), כי גם הוא חיבור קבוע."),,
   ...IMG("פלט חלון הפרוקסי – MISS, HIT, MISS והמונים", "image13.png"),
   P("הפרוקסי מדפיס לכל בקשה אם היא MISS או HIT, יחד עם מפתח המטמון (mode ו-data). אחרי ה-HIT רואים את המונים hits=1, misses=1. בבקשה השלישית MISS נוסף, ולכן בסוף יש hit אחד ושני miss, בדיוק כמו ב-Wireshark. ב-JSON שהלקוח מקבל אפשר לראות את זה גם בשדה meta.proxy_cache, ומכאן ההבדל בגודל התשובות ללקוח: 96 בתים ב-miss ו-95 ב-hit."),
@@ -337,16 +335,19 @@ const doc = new Document({
   creator: "EX2",
   title: "EX2 – Application Layer Lab",
   styles: {
-    default: { document: { run: { font: FONT, size: 22, sizeComplexScript: 22 } } },
+    default: { document: {
+      run: { font: FONT, size: SIZE, sizeComplexScript: SIZE },
+      paragraph: { spacing: { line: 360 } }, // 1.5 line spacing
+    } },
     paragraphStyles: [
       { id: "Title", name: "Title", basedOn: "Normal", next: "Normal",
-        run: { font: FONT, size: 40, sizeComplexScript: 40, bold: true, boldComplexScript: true, color: "1F3864" },
+        run: { font: FONT, size: SIZE, sizeComplexScript: SIZE, bold: true, boldComplexScript: true, color: "1F3864" },
         paragraph: { bidirectional: true, spacing: { before: 0, after: 160 }, keepNext: true } },
       { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true,
-        run: { font: FONT, size: 32, sizeComplexScript: 32, bold: true, boldComplexScript: true, color: "1F3864" },
+        run: { font: FONT, size: SIZE, sizeComplexScript: SIZE, bold: true, boldComplexScript: true, color: "1F3864" },
         paragraph: { bidirectional: true, spacing: { before: 360, after: 160 }, keepNext: true, outlineLevel: 0 } },
       { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true,
-        run: { font: FONT, size: 26, sizeComplexScript: 26, bold: true, boldComplexScript: true, color: "2E75B6" },
+        run: { font: FONT, size: SIZE, sizeComplexScript: SIZE, bold: true, boldComplexScript: true, color: "2E75B6" },
         paragraph: { bidirectional: true, spacing: { before: 240, after: 120 }, keepNext: true, outlineLevel: 1 } },
     ],
   },
