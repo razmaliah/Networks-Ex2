@@ -64,6 +64,30 @@ def force_left_to_right_widgets() -> None:
     )
 
 
+def close_cell_viewer_on_scroll() -> None:
+    """Fix for a bug found in the assignment 1 review: double-clicking a table cell opens the table's read-only
+    cell viewer (a glide-data-grid overlay). It is drawn in a fixed layer at the position of the moment of the
+    click, but the page scrolls inside Streamlit's main container and not the window, so the viewer stayed in
+    place and seemed to "travel" over the page. Now any scroll (of the page or of a table) closes it, by sending
+    it the Escape key, the same as the user pressing Escape. The listener is added once per browser page."""
+    components.html(
+        """<script>
+        const page = window.parent;
+        if (!page.__closeCellViewerOnScroll) {
+            page.__closeCellViewerOnScroll = true;
+            page.document.addEventListener('scroll', () => {
+                const editor = page.document.querySelector('[id^="gdg-overlay"] textarea, [id^="gdg-overlay"] input');
+                if (editor) {
+                    editor.dispatchEvent(new page.KeyboardEvent('keydown',
+                        {key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true}));
+                }
+            }, {capture: true, passive: true});  // capture: also scrolls of inner containers, which do not bubble
+        }
+        </script>""",
+        height=0,
+    )
+
+
 @st.cache_resource(show_spinner="מנתח את ההקלטה...", max_entries=3)
 def load_capture(data: bytes, file_name: str) -> CaptureAnalysis:
     return analyze(data, file_name)
@@ -598,6 +622,7 @@ def main() -> None:
     with ai_tab:
         render_ai(analysis)
     force_left_to_right_widgets()
+    close_cell_viewer_on_scroll()
 
 
 main()
