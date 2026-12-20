@@ -412,7 +412,8 @@ def render_flows(analysis: CaptureAnalysis) -> None:
 def render_flow(analysis: CaptureAnalysis, flow: Flow) -> None:
     st.divider()
     st.subheader(f"Flow {flow.index}: {flow.label()}")
-    found_by = {"SYN": "שלח את ה-SYN", "SYN-ACK": "קיבל את ה-SYN-ACK", "first packet": "שלח את החבילה הראשונה"}
+    found_by = {"SYN": "it sent the SYN", "SYN-ACK": "it received the SYN-ACK",  # English: this table is left-to-right
+                "first packet": "it sent the first packet"}
     details = {
         "Protocol": flow.transport,
         "Client (source)": f"{flow.client_ip} : {flow.client_port}",
