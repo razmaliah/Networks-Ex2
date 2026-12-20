@@ -119,7 +119,7 @@ def test_extra_features(flows):
     assert values["app_errors"] == 1
     assert values["app_proxy_cache"] == "hit: 1, miss: 1"
     refused = {f.key: f.value for f in extra_features(flows[1])}
-    assert refused["tcp_state"] == "נדחה (SYN → RST)"
+    assert refused["tcp_state"] == "נדחה: SYN ונענה ב-RST"
     assert refused["client_payload_share"] is None  # no payload at all
     assert refused["app_requests"] == "אין payload"
 

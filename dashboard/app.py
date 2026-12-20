@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import time
 from datetime import datetime
 from pathlib import Path
@@ -371,7 +372,7 @@ def _message_text(message, body_limit: int = 3000) -> str:
 
 # ---------------------------------------------------------------- flows tab (v2)
 
-DIRECTION_LABELS = {CLIENT_TO_SERVER: "לקוח → שרת", -1: "שרת → לקוח"}
+DIRECTION_LABELS = {CLIENT_TO_SERVER: "לשרת", -1: "ללקוח"}  # words, not arrows: "→" points the wrong way in right-to-left text
 
 
 def render_flows(analysis: CaptureAnalysis) -> None:
@@ -431,31 +432,33 @@ def render_flow(analysis: CaptureAnalysis, flow: Flow) -> None:
     basic = basic_features(flow)
     real = basic["real_packets"]
     st.markdown(f"#### פיצ'רים בסיסיים: {FEATURE_WINDOW} החבילות הראשונות")
-    st.caption(f"כיוון: 1 = לקוח → שרת, ‎-1 = שרת → לקוח. גודל = אורך ה-frame (כמו Length ב-Wireshark). "
+    st.caption(f"To = לאן נשלחה החבילה (Server או Client). גודל = אורך ה-frame (כמו Length ב-Wireshark). "
                f"IAT = הזמן מהחבילה הקודמת ב-flow (0 לחבילה הראשונה). כל הערכים כאן מחושבים על {FEATURE_WINDOW} "
-               f"החבילות הראשונות בלבד.")
+               f"החבילות הראשונות בלבד. בקובץ ה-CSV הכיוון נשמר כמספר, כי מסווג צריך ערכים מספריים: "
+               f"1 = לשרת, ‎-1 = ללקוח.")
     if real < FEATURE_WINDOW:
-        st.info(f"ב-flow יש רק {real} חבילות. {FEATURE_WINDOW - real} השורות האחרונות הן ריפוד: גודל 0, כיוון 0 "
-                f"ו-IAT 0. כיוון 0 אף פעם לא מופיע בחבילה אמיתית, ולכן קל לזהות את הריפוד.")
+        st.info(f"ב-flow יש רק {real} חבילות. {FEATURE_WINDOW - real} השורות האחרונות הן ריפוד: גודל 0, IAT 0 "
+                f"ובלי יעד (ב-CSV כיוון 0, ערך שאף פעם לא מופיע בחבילה אמיתית, ולכן קל לזהות את הריפוד).")
     cols = st.columns(5)
-    cols[0].metric("חבילות לקוח → שרת", basic["packets_c2s"])
-    cols[1].metric("חבילות שרת → לקוח", basic["packets_s2c"])
-    cols[2].metric("Bytes לקוח → שרת", f"{basic['bytes_c2s']:,}")
-    cols[3].metric("Bytes שרת → לקוח", f"{basic['bytes_s2c']:,}")
+    cols[0].metric("חבילות לשרת", basic["packets_c2s"])
+    cols[1].metric("חבילות ללקוח", basic["packets_s2c"])
+    cols[2].metric("Bytes לשרת", f"{basic['bytes_c2s']:,}")
+    cols[3].metric("Bytes ללקוח", f"{basic['bytes_s2c']:,}")
     cols[4].metric("משך (s)", f"{basic['duration']:,.3f}", help=f"{basic['duration']:.6f} s")
 
     packets = pd.DataFrame({
         "#": range(1, FEATURE_WINDOW + 1),
-        "Frame": basic["frames"] + [None] * (FEATURE_WINDOW - real),
+        "Frame": [str(n) for n in basic["frames"]] + ["-"] * (FEATURE_WINDOW - real),  # padding rows: "-"
         "Size (bytes)": basic["sizes"],
-        "Direction": basic["directions"],
+        "To": [{1: "Server", -1: "Client"}.get(d, "-") for d in basic["directions"]],
         "IAT (ms)": [round(v * 1000, 3) for v in basic["iats"]],
     })
+    directions = pd.Series(basic["directions"][:real])
     chart = packets.head(real).assign(
-        Signed=lambda d: d["Size (bytes)"] * d["Direction"],
-        Side=lambda d: d["Direction"].map(DIRECTION_LABELS))
+        Signed=lambda d: d["Size (bytes)"] * directions,
+        Side=lambda d: directions.map(DIRECTION_LABELS))
     fig = px.bar(chart, x="#", y="Signed", color="Side", hover_data=["Frame", "Size (bytes)", "IAT (ms)"],
-                 labels={"#": "Packet in flow", "Signed": "Size (bytes): up = client → server, down = server → client",
+                 labels={"#": "Packet in flow", "Signed": "Size (bytes)",
                          "Side": ""},
                  color_discrete_map={DIRECTION_LABELS[1]: "#2E75B6", DIRECTION_LABELS[-1]: "#E07B39"})
     fig.update_xaxes(range=[0.5, FEATURE_WINDOW + 0.5], dtick=1)
@@ -463,14 +466,47 @@ def render_flow(analysis: CaptureAnalysis, flow: Flow) -> None:
     st.plotly_chart(fig, width="stretch")
     st.dataframe(packets, hide_index=True, width="stretch", height=300)
 
+    render_extra_features(flow)
+
+
+# The extra features, grouped by what they look at (keys from flows.extra_features)
+FEATURE_GROUPS = [
+    ("📊 תבנית התעבורה", ["direction_changes", "max_burst", "client_payload_share", "empty_packet_share"]),
+    ("⏱️ זמנים", ["iat_mean_ms", "iat_std_ms", "tcp_state"]),
+    ("💬 שכבת האפליקציה (הפרוטוקול שלנו)",
+     ["app_requests", "app_repeated_requests", "app_errors", "app_proxy_cache"]),
+]
+
+
+def _feature_value(key: str, value) -> str:
+    if value is None:
+        return "-"
+    if key.endswith("_share"):
+        return f"{value:.0%}"
+    if key.endswith("_ms"):
+        return f"{value:,.1f} ms"
+    return str(value)
+
+
+def render_extra_features(flow: Flow) -> None:
+    """One card per feature: the value large, then what it describes and why it can help classify traffic."""
     st.markdown("#### פיצ'רים נוספים")
-    # st.table (right-to-left, wraps long lines) because the explanations are Hebrew sentences
-    st.table(pd.DataFrame([{
-        "פיצ'ר": f.label,
-        "ערך": "-" if f.value is None else str(f.value),
-        "מה הוא מתאר": f.what,
-        "למה יכול לעזור בסיווג": f.why,
-    } for f in extra_features(flow)]).set_index("פיצ'ר"))
+    features = {f.key: f for f in extra_features(flow)}
+    for title, keys in FEATURE_GROUPS:
+        group = [features[k] for k in keys if k in features]  # tcp_state exists only for TCP flows
+        st.markdown(f"**{title}**")
+        cards = []
+        for start in range(0, len(group), 2):  # two cards per row, so the explanations stay readable
+            cards += zip(st.columns(2), group[start:start + 2])
+        for column, feature in cards:
+            with column.container(border=True, height="stretch"):
+                st.caption(feature.label)
+                # html.escape: some values (the request modes) come from the capture's payload
+                st.markdown(f"<div style='font-size:1.6rem; font-weight:600; unicode-bidi:plaintext'>"
+                            f"{html.escape(_feature_value(feature.key, feature.value))}</div>",
+                            unsafe_allow_html=True)
+                st.markdown(feature.what)
+                st.caption(f"💡 {feature.why}")
     st.caption("פיצ'רי האפליקציה מחושבים רק כשה-payload הוא שורות JSON של הפרוטוקול שלנו; בתעבורה אחרת או מוצפנת "
                "הם מסומנים ב-\"-\", ונשארים רק פיצ'רי ה-metadata.")
 

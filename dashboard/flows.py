@@ -216,7 +216,7 @@ def _tcp_state(flow: Flow, packets: list[Packet]) -> str:
     rst = any("RST" in p.tcp_flags for p in packets)
     fin = any("FIN" in p.tcp_flags for p in packets)
     if syn and not syn_ack and rst:
-        return "נדחה (SYN → RST)"
+        return "נדחה: SYN ונענה ב-RST"
     opened = "לחיצת יד מלאה" if syn and syn_ack else "בלי לחיצת יד בהקלטה"
     closed = "נסגר ב-RST" if rst else "נסגר ב-FIN" if fin else "פתוח בסוף ההקלטה"
     return f"{opened}, {closed}"
