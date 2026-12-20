@@ -12,8 +12,9 @@ and cannot tell whether a server or a proxy is on the other side.
 
 ## Requirements
 
-* Python 3.10 or newer. Running the system needs **no extra packages** (standard library only).
-* `pytest`, only for running the tests: `pip install -r requirements.txt`
+* Python 3.10 or newer. The server, proxy and client need **no extra packages** (standard library only).
+* The dashboard (Part C) and the tests need the packages in `requirements.txt`: `pip install -r requirements.txt`
+  (`run_dashboard.bat` does this for you).
 
 On Windows, if `python` is not found, use `py` instead (`py server.py ...`).
 
@@ -66,6 +67,31 @@ requests. The server answers them with the stub that came with the skeleton
 (`[GPT-STUB] Received a prompt of N characters.`), so no API key is needed.
 Connecting a real model was optional in the assignment and was not done.
 
+## Dashboard v2 (Part C)
+
+The PCAP dashboard from assignment 1, extended to version 2. The first commit of `dashboard/` in this
+repository is an unchanged copy of version 1 (razmaliah/networks-ex1 at commit 837931d); everything after
+it is the extension.
+
+* **Windows:** double-click `run_dashboard.bat`. **macOS / Linux:** `./run_dashboard.sh`.
+  The first run creates `.venv` and installs the packages. The dashboard opens at http://localhost:8501.
+* Manually: `pip install -r requirements.txt`, then `streamlit run dashboard/app.py`.
+
+Load one of the files in `captures/`. Version 1's tabs (summary, packets, HTTP transactions, AI questions)
+work as before. Version 2 adds the **Flows** tab:
+
+* every TCP / UDP flow in the capture (5-tuple, both directions together; a new SYN after FIN / RST on
+  the same 5-tuple starts a new flow, like Wireshark's `tcp.stream`), with client, server, start, end,
+  duration and packet count;
+* for the selected flow: the basic features of its first 30 packets (size, direction, IAT, packets and
+  bytes per direction, duration; shorter flows are padded with 0) as a chart and a table;
+* our extra features (direction changes, longest burst, payload share, IAT mean / std, TCP state, and
+  application-layer features of our JSON protocol), each with what it describes and why it may help
+  classify traffic;
+* a CSV download with one feature row per flow.
+
+The flow logic is in `dashboard/flows.py`. The AI tab needs a key only if you use it (see `.example.env`).
+
 ## Files
 
 | File | What it is |
@@ -75,7 +101,10 @@ Connecting a real model was optional in the assignment and was not done.
 | `proxy.py` | Caching proxy: LRU cache, hit / miss / bypass, keeps answering from the cache when the server is down |
 | `framing.py` | Shared framing (one JSON object per line, ending with `\n`), used by all three |
 | `protocol.md` | The protocol: messages, framing, success and error responses, cache key, eviction policy |
+| `dashboard/` | The PCAP dashboard (v1 from assignment 1 + the Flows tab of v2); `flows.py` is the new part |
+| `run_dashboard.bat` / `run_dashboard.sh` | One-click start of the dashboard |
 | `tests/test_smoke.py` | Tests that start a real server and proxy and send them requests |
+| `tests/test_analysis.py`, `tests/test_flows.py` | Dashboard tests: v1 parsing, and v2 flows and features (also on our 3 captures) |
 | `captures/` | The three Wireshark recordings (server only, server + proxy, server shut down) |
 | `docs/EX2_submission.docx` | The submission document; `docs/build/` generates it (see the README there) |
 

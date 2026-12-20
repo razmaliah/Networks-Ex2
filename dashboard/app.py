@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 import ai_helper
 from analysis import (analyze, http_statistics, ip_stats, packets_per_second, protocol_stats, relative_time,
                       resolved_names)
+from flows import CLIENT_TO_SERVER, FEATURE_WINDOW, Flow, basic_features, build_flows, extra_features, feature_vector
 from models import CaptureAnalysis, Packet
 from pcap_reader import CaptureFormatError
 
@@ -344,6 +345,112 @@ def _message_text(message, body_limit: int = 3000) -> str:
     return f"{head}\n\n<{len(message.body)} bytes of {content_type}>"
 
 
+# ---------------------------------------------------------------- flows tab (v2)
+
+DIRECTION_LABELS = {CLIENT_TO_SERVER: "לקוח → שרת", -1: "שרת → לקוח"}
+
+
+def render_flows(analysis: CaptureAnalysis) -> None:
+    st.markdown(
+        "**Flow** הוא שיחה דו-כיוונית אחת, שמזוהה לפי ה-5-tuple: פרוטוקול (TCP / UDP), כתובת ופורט של צד אחד, "
+        "וכתובת ופורט של הצד השני. חבילות בשני הכיוונים שייכות לאותו flow. ב-TCP, SYN חדש על אותו 5-tuple "
+        "אחרי FIN או RST פותח flow חדש (כמו tcp.stream ב-Wireshark). **הלקוח** הוא מי ששלח את ה-SYN; "
+        "אם אין SYN בהקלטה, מי שקיבל את ה-SYN-ACK, ואם גם אותו אין (למשל ב-UDP), מי ששלח את החבילה הראשונה.")
+    flows = build_flows(analysis.packets)
+    if not flows:
+        st.info("אין בהקלטה תעבורת TCP או UDP, ולכן אין flows.")
+        return
+
+    table = pd.DataFrame([{
+        "Flow": f.index,
+        "Protocol": f.transport,
+        "Client": f"{f.client_ip}:{f.client_port}",
+        "Server": f"{f.server_ip}:{f.server_port}",
+        "Start (s)": round(relative_time(analysis, f.start), 6),
+        "End (s)": round(relative_time(analysis, f.end), 6),
+        "Duration (s)": round(f.duration, 6),
+        "Packets": len(f.packets),
+        "Bytes": f.total_bytes,
+        "Frames": f"{f.packets[0].number}–{f.packets[-1].number}",
+    } for f in flows])
+    st.caption(f"{len(flows)} flows בהקלטה. לחצו על שורה כדי לראות את הפרטים והפיצ'רים של ה-flow.")
+    event = st.dataframe(table, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+                         key=f"flows_{analysis.file_name}")
+    csv = pd.DataFrame([feature_vector(f) for f in flows]).to_csv(index=False).encode("utf-8-sig")
+    st.download_button("הורדת הפיצ'רים של כל ה-flows (CSV)", csv, file_name=f"{Path(analysis.file_name).stem}_flows.csv",
+                       mime="text/csv", help="שורה לכל flow: כל הפיצ'רים הבסיסיים והנוספים, למשל כקלט למסווג בהמשך.")
+    rows = event.selection.rows
+    if rows and rows[0] < len(flows):
+        render_flow(analysis, flows[rows[0]])
+
+
+def render_flow(analysis: CaptureAnalysis, flow: Flow) -> None:
+    st.divider()
+    st.subheader(f"Flow {flow.index}: {flow.label()}")
+    found_by = {"SYN": "שלח את ה-SYN", "SYN-ACK": "קיבל את ה-SYN-ACK", "first packet": "שלח את החבילה הראשונה"}
+    details = {
+        "Protocol": flow.transport,
+        "Client (source)": f"{flow.client_ip} : {flow.client_port}",
+        "Server (destination)": f"{flow.server_ip} : {flow.server_port}",
+        "Client identified by": f"{flow.client_found_by} ({found_by[flow.client_found_by]})",
+        "Start": f"{fmt_time(flow.start)}  ({relative_time(analysis, flow.start):.6f} s)",
+        "End": f"{fmt_time(flow.end)}  ({relative_time(analysis, flow.end):.6f} s)",
+        "Duration": f"{flow.duration:.6f} s",
+        "Packets": len(flow.packets),
+        "Bytes": flow.total_bytes,
+        "Frames": f"{flow.packets[0].number} – {flow.packets[-1].number}",
+    }
+    # st.dataframe (left-to-right) and not st.table: in the right-to-left page "127.0.0.1 : 50868" would be reversed
+    st.dataframe(pd.DataFrame([(k, str(v)) for k, v in details.items()], columns=["Field", "Value"]),
+                 hide_index=True, width="stretch")
+
+    basic = basic_features(flow)
+    real = basic["real_packets"]
+    st.markdown(f"#### פיצ'רים בסיסיים: {FEATURE_WINDOW} החבילות הראשונות")
+    st.caption(f"כיוון: 1 = לקוח → שרת, ‎-1 = שרת → לקוח. גודל = אורך ה-frame (כמו Length ב-Wireshark). "
+               f"IAT = הזמן מהחבילה הקודמת ב-flow (0 לחבילה הראשונה). כל הערכים כאן מחושבים על {FEATURE_WINDOW} "
+               f"החבילות הראשונות בלבד.")
+    if real < FEATURE_WINDOW:
+        st.info(f"ב-flow יש רק {real} חבילות. {FEATURE_WINDOW - real} השורות האחרונות הן ריפוד: גודל 0, כיוון 0 "
+                f"ו-IAT 0. כיוון 0 אף פעם לא מופיע בחבילה אמיתית, ולכן קל לזהות את הריפוד.")
+    cols = st.columns(5)
+    cols[0].metric("חבילות לקוח → שרת", basic["packets_c2s"])
+    cols[1].metric("חבילות שרת → לקוח", basic["packets_s2c"])
+    cols[2].metric("Bytes לקוח → שרת", f"{basic['bytes_c2s']:,}")
+    cols[3].metric("Bytes שרת → לקוח", f"{basic['bytes_s2c']:,}")
+    cols[4].metric("משך (s)", f"{basic['duration']:,.3f}", help=f"{basic['duration']:.6f} s")
+
+    packets = pd.DataFrame({
+        "#": range(1, FEATURE_WINDOW + 1),
+        "Frame": basic["frames"] + [None] * (FEATURE_WINDOW - real),
+        "Size (bytes)": basic["sizes"],
+        "Direction": basic["directions"],
+        "IAT (ms)": [round(v * 1000, 3) for v in basic["iats"]],
+    })
+    chart = packets.head(real).assign(
+        Signed=lambda d: d["Size (bytes)"] * d["Direction"],
+        Side=lambda d: d["Direction"].map(DIRECTION_LABELS))
+    fig = px.bar(chart, x="#", y="Signed", color="Side", hover_data=["Frame", "Size (bytes)", "IAT (ms)"],
+                 labels={"#": "Packet in flow", "Signed": "Size (bytes): up = client → server, down = server → client",
+                         "Side": ""},
+                 color_discrete_map={DIRECTION_LABELS[1]: "#2E75B6", DIRECTION_LABELS[-1]: "#E07B39"})
+    fig.update_xaxes(range=[0.5, FEATURE_WINDOW + 0.5], dtick=1)
+    fig.update_layout(margin={"l": 10, "r": 10, "t": 10, "b": 10}, height=320, legend_title_text="")
+    st.plotly_chart(fig, width="stretch")
+    st.dataframe(packets, hide_index=True, width="stretch", height=300)
+
+    st.markdown("#### פיצ'רים נוספים")
+    # st.table (right-to-left, wraps long lines) because the explanations are Hebrew sentences
+    st.table(pd.DataFrame([{
+        "פיצ'ר": f.label,
+        "ערך": "-" if f.value is None else str(f.value),
+        "מה הוא מתאר": f.what,
+        "למה יכול לעזור בסיווג": f.why,
+    } for f in extra_features(flow)]).set_index("פיצ'ר"))
+    st.caption("פיצ'רי האפליקציה מחושבים רק כשה-payload הוא שורות JSON של הפרוטוקול שלנו; בתעבורה אחרת או מוצפנת "
+               "הם מסומנים ב-\"-\", ונשארים רק פיצ'רי ה-metadata.")
+
+
 # ---------------------------------------------------------------- AI tab
 
 def render_ai_answer(analysis: CaptureAnalysis, asked: str, answer) -> None:
@@ -478,13 +585,16 @@ def main() -> None:
         st.warning("הקובץ לא מכיל חבילות.")
         return
 
-    summary_tab, packets_tab, http_tab, ai_tab = st.tabs(["סיכום", "חבילות", "טרנזקציות HTTP", "שאלה ל-AI"])
+    summary_tab, packets_tab, http_tab, flows_tab, ai_tab = st.tabs(
+        ["סיכום", "חבילות", "טרנזקציות HTTP", "Flows ופיצ'רים", "שאלה ל-AI"])
     with summary_tab:
         render_summary(analysis)
     with packets_tab:
         render_packets(analysis)
     with http_tab:
         render_transactions(analysis)
+    with flows_tab:
+        render_flows(analysis)
     with ai_tab:
         render_ai(analysis)
     force_left_to_right_widgets()

@@ -112,7 +112,8 @@ def resolved_names(packets: list[Packet]) -> list[dict]:
 
 def relative_time(analysis: CaptureAnalysis, packet_or_ts) -> float:
     """Seconds since the first packet, like Wireshark's default Time column."""
-    ts = packet_or_ts.timestamp if isinstance(packet_or_ts, Packet) else packet_or_ts
+    # hasattr and not isinstance: after Streamlit reloads the code, cached packets are of the old Packet class
+    ts = packet_or_ts.timestamp if hasattr(packet_or_ts, "timestamp") else packet_or_ts
     return ts - (analysis.summary.start_time or 0.0)
 
 
