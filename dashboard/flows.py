@@ -240,17 +240,22 @@ def application_messages(flow: Flow, packets: list[Packet]) -> Optional[dict]:
     responses = [m for m in messages[SERVER_TO_CLIENT] if isinstance(m, dict) and "ok" in m]
     if not requests and not responses:
         return None
+    # The payload comes from the capture, so any JSON can show up: mode may be a list, meta a number, etc.
+    # Values are turned into strings before they are used as dictionary keys, so odd messages are counted,
+    # not crashed on.
     seen, repeated, modes = set(), 0, {}
     for request in requests:
         key = json.dumps({"mode": request.get("mode"), "data": request.get("data")}, sort_keys=True)
         repeated += key in seen
         seen.add(key)
-        modes[request.get("mode")] = modes.get(request.get("mode"), 0) + 1
+        mode = str(request.get("mode"))
+        modes[mode] = modes.get(mode, 0) + 1
     marks: dict[str, int] = {}
     for response in responses:
-        mark = (response.get("meta") or {}).get("proxy_cache")
+        meta = response.get("meta")
+        mark = meta.get("proxy_cache") if isinstance(meta, dict) else None
         if mark:
-            marks[mark] = marks.get(mark, 0) + 1
+            marks[str(mark)] = marks.get(str(mark), 0) + 1
     return {
         "requests_text": ", ".join(f"{mode}: {n}" for mode, n in modes.items()) or "0",
         "repeated": repeated,
