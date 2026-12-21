@@ -130,6 +130,21 @@ def test_non_json_payload_has_no_application_features(flows):
     assert "tcp_state" not in values
 
 
+def test_unexpected_json_does_not_crash():
+    """Valid JSON that does not follow our protocol (mode is a list, meta is a number) is counted, not crashed on."""
+    frames = [
+        to_server(0.0, 40000, 5554, PSH_ACK, line({"mode": ["x"], "data": {"expr": "1"}})),
+        to_client(0.1, 5554, 40000, PSH_ACK, line({"ok": True, "result": 1, "meta": 5})),
+        to_server(0.2, 40000, 5554, PSH_ACK, line({"mode": None, "data": [1, 2]})),
+        to_client(0.3, 5554, 40000, PSH_ACK, line({"ok": False, "error": "x", "meta": {"proxy_cache": ["hit"]}})),
+    ]
+    flow = build_flows(analyze(write_pcapng(frames), "odd.pcapng").packets)[0]
+    values = {f.key: f.value for f in extra_features(flow)}
+    assert values["app_requests"] == "['x']: 1, None: 1"
+    assert values["app_errors"] == 1
+    assert values["app_proxy_cache"] == "['hit']: 1"
+
+
 def test_feature_vector_is_one_flat_row(flows):
     row = feature_vector(flows[0])
     assert row["size_1"] > 0 and row["direction_30"] == 0 and "iat_30" in row
